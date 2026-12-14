@@ -69,13 +69,19 @@ def main(max_min=345):
     races, last_prog, last_save, last_snap = [], 0, time.time(), {}
     while time.time() - t0 < max_min * 60:
         now = time.time()
+        if datetime.now(PARIS).date() != day:            # passage de minuit : nouvelle journée
+            git_save(f"Cotes {day} fin de journée")
+            day = datetime.now(PARIS).date(); ds = day.strftime("%d%m%Y")
+            folder = os.path.join(ROOT, day.isoformat()); os.makedirs(folder, exist_ok=True)
+            races, last_prog, last_snap = [], 0, {}
+            continue
         if now - last_prog > 900 or not races:          # programme rafraîchi toutes les 15 min (horaires et statuts)
             races = programme(ds) or races; last_prog = now
             json.dump(races, open(os.path.join(folder, "programme.json"), "w"), ensure_ascii=False)
         todo = [x for x in races if x["depart"] and -180 <= x["depart"] - now <= 1200 and x.get("statut") not in ("FIN_COURSE", "ARRIVEE_DEFINITIVE", "COURSE_ANNULEE")]
         remaining = [x for x in races if x["depart"] and x["depart"] - now > -180]
         if not remaining:
-            print("plus de course aujourd'hui"); break
+            time.sleep(300); continue                      # plus de course aujourd'hui : on attend minuit
         for x in todo:
             k = f"R{x['r']}C{x['c']}"; dt = x["depart"] - now
             every = 170 if dt > 360 else 50
@@ -89,11 +95,9 @@ def main(max_min=345):
             git_save(f"Cotes {day} {datetime.now(PARIS):%H:%M}"); last_save = time.time()
         time.sleep(max(5, 60 - (time.time() - now)))
     git_save(f"Cotes {day} fin de lot")
-    # lot suivant si des courses restent (un job GitHub dure 6 h au plus)
-    races = programme(ds) or races
-    if any(x["depart"] - time.time() > -180 for x in races if x["depart"]):
-        print("courses restantes : lot suivant")
-        subprocess.run("gh workflow run capture.yml", shell=True)
+    # lot suivant, toujours : la chaîne tourne en continu (un job GitHub dure 6 h au plus ;
+    # les crons GitHub arrivent avec des heures de retard et ne suffisent pas à la relancer)
+    subprocess.run("gh workflow run capture.yml", shell=True)
 
 
 if __name__ == "__main__":
